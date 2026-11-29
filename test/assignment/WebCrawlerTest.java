@@ -1,41 +1,239 @@
 package assignment;
 
-import org.junit.Test;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
-import static org.junit.Assert.assertEquals;
+import java.io.IOException;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
 
-/*
- * Any comments and methods here are purely descriptions or suggestions.
- * This is your test file. Feel free to change this as much as you want.
- */
+import static org.junit.jupiter.api.Assertions.*;
+
 
 public class WebCrawlerTest {
 
-    // This will run ONCE before all other tests. It can be useful to setup up
-    // global variables and anything needed for all of the tests.
+    @TempDir
+    static Path site;
+
+    private static WebIndex index;
+    private static WebQueryEngine engine;
 
     @BeforeAll
-    public static void setupAll() {
+    public static void setupAll() throws IOException {
+        write("index.html",
+                "<html><head><title>Zookeeper Homepage</title>"
+                + "<style>body { color: hiddenstyle; }</style></head>"
+                + "<body><p>Welcome to the Zoo! The quick brown fox jumps.</p>"
+                + "<a href=\"animals.html\">Animals</a> "
+                + "<a href=\"animals.html?from=home\">Animals again</a> "
+                + "<a href='sub/deep.html#top'>Deep</a> "
+                + "<a href=\"missing.html\">Broken</a> "
+                + "<a href=\"picture.jpg\">Image</a> "
+                + "<a href=\"http://www.example.com/page.html\">External</a>"
+                + "</body></html>");
 
+        write("animals.html",
+                "<html><body><h1>Animals</h1>"
+                + "<p>The brown bear and the quick fox are friends.</p>"
+                + "<script>var secretscript = 1;</script>"
+                + "<p>WEALTH and FAME</p>"
+                + "<a href=\"index.html\">back home</a> <a href=\"./animals.html\">self</a>"
+                + "</body></html>");
+
+        write("sub/deep.html",
+                "<html><body><p>Deep page about <b>happiness</b>, fox&nbsp;news and Q&A.</p>"
+                + "<a href=\"../other.html\">Other</a></body></html>");
+
+        write("other.html",
+                "<html><body><p>Wealth without fame. Ice cream.</p></body></html>");
+
+        write("picture.jpg", "not really an image");
+
+        index = (WebIndex) WebCrawler.crawl(List.of(site.resolve("index.html").toUri().toURL()));
+        engine = WebQueryEngine.fromIndex(index);
     }
 
-    // This will run before EACH test.
-    @BeforeEach
-    public void setupEach() {
+    private static void write(String name, String content) throws IOException {
+        Path file = site.resolve(name);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, content);
+    }
+
+    private static Set<String> query(String q) {
+        Set<String> names = new HashSet<>();
+        for (Page p : engine.query(q)) {
+            String path = p.getURL().getPath();
+            names.add(path.substring(path.lastIndexOf('/') + 1));
+        }
+        return names;
+    }
+
+    private static Set<String> pages(String... names) {
+        return new HashSet<>(Arrays.asList(names));
     }
 
 
     @Test
-    public void testWebCrawler() {
-        assertEquals(5, 5);
-
+    public void testCrawlerFindsEveryReachablePageOnce() {
+        Set<String> urls = new HashSet<>();
+        for (int id = 0; id < index.pageCount(); id++) {
+            assertTrue(urls.add(index.getURL(id).toString()), "page crawled twice: " + index.getURL(id));
+        }
+        assertEquals(4, index.pageCount());
     }
 
     @Test
-    public void testWebQuery() {
-
+    public void testCrawlerFollowsRelativeLinksInSubfolders() {
+        assertEquals(pages("deep.html"), query("happiness"));
+        assertEquals(pages("other.html"), query("cream"));
     }
 
+    @Test
+    public void testScriptAndStyleAreNotIndexed() {
+        assertTrue(query("secretscript").isEmpty());
+        assertTrue(query("hiddenstyle").isEmpty());
+    }
+
+    @Test
+    public void testTitleIsIndexed() {
+        assertEquals(pages("index.html"), query("zookeeper"));
+    }
+
+    @Test
+    public void testEntitiesAreSeparatorsNotWords() {
+        assertTrue(query("nbsp").isEmpty());
+        assertEquals(pages("deep.html"), query("\"fox news\""));
+        assertEquals(pages("deep.html"), query("\"q a\""));
+    }
+
+
+    @Test
+    public void testSingleWordIsCaseInsensitive() {
+        assertEquals(pages("animals.html", "other.html"), query("wealth"));
+        assertEquals(pages("animals.html", "other.html"), query("WeAlTh"));
+    }
+
+    @Test
+    public void testAnd() {
+        assertEquals(pages("index.html", "animals.html"), query("(brown & fox)"));
+        assertEquals(pages(), query("(happiness & cream)"));
+    }
+
+    @Test
+    public void testOr() {
+        assertEquals(pages("deep.html", "other.html"), query("(happiness | cream)"));
+    }
+
+    @Test
+    public void testNested() {
+        assertEquals(pages("animals.html", "other.html", "deep.html"),
+                query("((wealth & fame) | happiness)"));
+        assertEquals(pages("animals.html"), query("((wealth & fame) & (bear | zoo))"));
+    }
+
+    @Test
+    public void testUnknownWord() {
+        assertTrue(query("hoojiedoober").isEmpty());
+    }
+
+
+    @Test
+    public void testNotWord() {
+        assertEquals(pages("index.html", "deep.html"), query("!wealth"));
+        assertEquals(pages("other.html"), query("(wealth & !bear)"));
+        assertEquals(pages("other.html"), query("(!bear & wealth)"));
+    }
+
+    @Test
+    public void testNotQuery() {
+        assertEquals(pages("index.html", "deep.html"), query("!(wealth | cream)"));
+        assertEquals(pages("deep.html", "other.html"), query("!!(happiness | cream)"));
+    }
+
+
+    @Test
+    public void testPhrase() {
+        assertEquals(pages("index.html"), query("\"quick brown fox\""));
+        assertTrue(query("\"brown quick\"").isEmpty());
+    }
+
+    @Test
+    public void testPhraseAcrossTags() {
+        assertEquals(pages("deep.html"), query("\"about happiness fox\""));
+    }
+
+
+    @Test
+    public void testImplicitAnd() {
+        assertEquals(pages("index.html", "animals.html"), query("brown fox"));
+        assertEquals(pages("animals.html"), query("brown fox bear"));
+        assertEquals(pages("animals.html"), query("\"brown bear\" (fame | cream)"));
+        assertEquals(pages("index.html"), query("fox !bear !happiness"));
+    }
+
+
+    @Test
+    public void testInvalidQueriesReturnNothing() {
+        for (String q : new String[] {"", "   ", "(fox & brown", "fox)", "fox &", "(fox brown & )",
+                "\"fox brown", "\"\"", "!", "()", "(& fox)"}) {
+            assertTrue(engine.query(q).isEmpty(), "expected no results for: " + q);
+        }
+        assertTrue(engine.query(null).isEmpty());
+    }
+
+    @Test
+    public void testParenthesesAreOptional() {
+        assertEquals(query("(brown & fox)"), query("brown & fox"));
+        assertEquals(pages("animals.html", "other.html", "deep.html"), query("wealth & fame | happiness"));
+        assertEquals(pages("index.html", "deep.html"), query("!bear & fox | happiness"));
+        assertEquals(pages("deep.html"), query("happiness | wealth & bear & !fame"));
+    }
+    
+    @Test
+    public void testOperatorsWithoutSpaces() {
+        assertEquals(query("(brown & fox)"), query("(brown&fox)"));
+        assertEquals(query("(happiness | cream)"), query("(happiness|cream)"));
+        assertEquals(query("!wealth"), query("! wealth"));
+    }
+
+    @Test
+    public void testPunctuationInQuerySplitsWords() {
+        assertEquals(pages("deep.html"), query("fox-news"));
+        assertEquals(query("\"fox news\""), query("\"fox, news\""));
+    }
+
+    @Test
+    public void testOneWordPhraseMatchesWord() {
+        assertEquals(query("fox"), query("\"fox\""));
+    }
+
+    @Test
+    public void testNegatedPhrase() {
+        assertEquals(pages("animals.html", "deep.html", "other.html"), query("!\"quick brown fox\""));
+    }
+
+    @Test
+    public void testCrawlStartsAtFirstURL() {
+        assertTrue(index.getURL(0).getPath().endsWith("/index.html"));
+    }
+
+    @Test
+    public void testSameStartURLTwiceIsCrawledOnce() throws IOException {
+        URL start = site.resolve("other.html").toUri().toURL();
+        WebIndex small = (WebIndex) WebCrawler.crawl(List.of(start, start));
+        assertEquals(1, small.pageCount());
+    }
+
+    @Test
+    public void testSavedIndexGivesSameResults() throws Exception {
+        String file = site.resolve("test.db").toString();
+        index.save(file);
+        WebQueryEngine loaded = WebQueryEngine.fromIndex((WebIndex) Index.load(file));
+        for (String q : new String[] {"fox", "(wealth & !bear)", "\"quick brown fox\"", "!(wealth | cream)"}) {
+            assertEquals(engine.query(q).size(), loaded.query(q).size(), "different results for: " + q);
+        }
+    }
 }

@@ -24,37 +24,51 @@ public class WebCrawler {
             System.exit(1);
         }
 
-        // We'll throw all of the args into a queue for processing.
-        Queue<URL> remaining = new LinkedList<>();
+        List<URL> startURLs = new ArrayList<>();
         for (String url : args) {
             try {
-                remaining.add(new URL(url));
+                startURLs.add(new URL(url));
             } catch (MalformedURLException e) {
-                // Throw this one out!
                 System.err.printf("Error: URL '%s' was malformed and will be ignored!%n", url);
             }
         }
 
-        // Create a parser from the attoparser library, and our handler for markup.
-        ISimpleMarkupParser parser = new SimpleMarkupParser(ParseConfiguration.htmlConfiguration());
-        CrawlingMarkupHandler handler = new CrawlingMarkupHandler();
-
-        // Try to start crawling, adding new URLS as we see them.
         try {
-            while (!remaining.isEmpty()) {
-                // Parse the next URL's page
-                parser.parse(new InputStreamReader(remaining.poll().openStream()), handler);
-
-                // Add any new URLs
-                remaining.addAll(handler.newURLs());
-            }
-
-            handler.getIndex().save("index.db");
-        } catch (Exception e) {
-            // Bad exception handling :(
-            System.err.println("Error: Index generation failed!");
+            crawl(startURLs).save("index.db");
+        } catch (IOException e) {
+            System.err.println("Error: Index could not be saved!");
             e.printStackTrace();
             System.exit(1);
         }
+    }
+
+
+    //crawls every page reachable from given urls breadth first, and returns index
+    //build; a page that can't be opened or parsed is reported and skipped
+    public static Index crawl(List<URL> startURLs) {
+        //create a parser from the attoparser library
+        ISimpleMarkupParser parser = new SimpleMarkupParser(ParseConfiguration.htmlConfiguration());
+        CrawlingMarkupHandler handler = new CrawlingMarkupHandler();
+
+        for (URL url : startURLs) {
+            handler.addStartURL(url);
+        }
+        Queue<URL> remaining = new LinkedList<>(handler.newURLs());
+
+        while (!remaining.isEmpty()) {
+            URL url = remaining.poll();
+            handler.setCurrentURL(url);
+
+            try (Reader reader = new InputStreamReader(url.openStream())) {
+                parser.parse(reader, handler);
+            } catch (Exception e) {
+                System.err.printf("Warning: skipping %s (%s)%n", url, e.getMessage());
+            }
+
+            //add any new urls
+            remaining.addAll(handler.newURLs());
+        }
+
+        return handler.getIndex();
     }
 }

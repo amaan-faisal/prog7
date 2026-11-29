@@ -9,120 +9,249 @@ import org.attoparser.simple.*;
  * responsible for building the actual web index.
  *
  * TODO: Implement this!
- */
+*/
+//the handler splits visible text into words and adds each word to WebIndex
+//with its position on the page, collects targets of links resolved against page's own URL so that crawwler 
+//can visit them later, each url only handed to crawler once
+
 public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
+
+    private final WebIndex index = new WebIndex();
+
+    private final Set<String> seen = new HashSet<>();
+
+    private List<URL> found = new ArrayList<>();
+
+    private URL currentURL;
+    private int pageId;
+    private int position;            
+    private int skipDepth;           
+    private final StringBuilder word = new StringBuilder();     
+    private final StringBuilder entity = new StringBuilder();   
+    private boolean inEntity;        
 
     public CrawlingMarkupHandler() {}
 
-    /**
-    * This method returns the complete index that has been crawled thus far when called.
-    */
+
+    //adds url to crawl that was given directly, returned by next call to newURLs()
+    public void addStartURL(URL url) {
+        URL clean = normalize(url);
+        if (seen.add(clean.toString())) {
+            found.add(clean);
+        }
+    }
+
+
+    //tells handler which page is to be parsed, must be called before each page
+    public void setCurrentURL(URL url) {
+        currentURL = url;
+    }
+
+
+   //returns complete index that has been crawled so far
     public Index getIndex() {
-        // TODO: Implement this!
-        return new WebIndex();
+        return index;
     }
 
-    /**
-    * This method returns any new URLs found to the Crawler; upon being called, the set of new URLs
-    * should be cleared.
-    */
+   //returns any new urls found to crawler
     public List<URL> newURLs() {
-        // TODO: Implement this!
-        return new LinkedList<URL>();
+        List<URL> result = found;
+        found = new ArrayList<>();
+        return result;
     }
 
-    /**
-    * These are some of the methods from AbstractSimpleMarkupHandler.
-    * All of its method implementations are NoOps, so we've added some things
-    * to do; please remove all the extra printing before you turn in your code.
-    *
-    * Note: each of these methods defines a line and col param, but you probably
-    * don't need those values. You can look at the documentation for the
-    * superclass to see all of the handler methods.
-    */
 
-    /**
-    * Called when the parser first starts reading a document.
-    * @param startTimeNanos  the current time (in nanoseconds) when parsing starts
-    * @param line            the line of the document where parsing starts
-    * @param col             the column of the document where parsing starts
-    */
+    //when parser first starts reading a document
+    @Override
     public void handleDocumentStart(long startTimeNanos, int line, int col) {
-        // TODO: Implement this.
-        System.out.println("Start of document");
+        pageId = index.addPage(currentURL);
+        position = 0;
+        skipDepth = 0;
+        inEntity = false;
+        word.setLength(0);
+        entity.setLength(0);
     }
 
-    /**
-    * Called when the parser finishes reading a document.
-    * @param endTimeNanos    the current time (in nanoseconds) when parsing ends
-    * @param totalTimeNanos  the difference between current times at the start
-    *                        and end of parsing
-    * @param line            the line of the document where parsing ends
-    * @param col             the column of the document where the parsing ends
-    */
+    //when parser finishes reading a document
+    @Override
     public void handleDocumentEnd(long endTimeNanos, long totalTimeNanos, int line, int col) {
-        // TODO: Implement this.
-        System.out.println("End of document");
+        endText();
     }
 
-    /**
-    * Called at the start of any tag.
-    * @param elementName the element name (such as "div")
-    * @param attributes  the element attributes map, or null if it has no attributes
-    * @param line        the line in the document where this elements appears
-    * @param col         the column in the document where this element appears
-    */
+
+    //called at start of any tag
+    @Override
     public void handleOpenElement(String elementName, Map<String, String> attributes, int line, int col) {
-        // TODO: Implement this.
-        System.out.println("Start element: " + elementName);
+        openElement(elementName, attributes);
     }
 
-    /**
-    * Called at the end of any tag.
-    * @param elementName the element name (such as "div").
-    * @param line        the line in the document where this elements appears.
-    * @param col         the column in the document where this element appears.
-    */
+
+    //for tags written as self closing
+    @Override
+    public void handleStandaloneElement(String elementName, Map<String, String> attributes,
+                                        boolean minimized, int line, int col) {
+        endText();
+        findLink(elementName, attributes);
+    }
+
+
+    //called for tags the parser opens on its own like missing <body>
+    @Override
+    public void handleAutoOpenElement(String elementName, Map<String, String> attributes, int line, int col) {
+        openElement(elementName, attributes);
+    }
+
+
+    //called at end of any tag
+    @Override
     public void handleCloseElement(String elementName, int line, int col) {
-        // TODO: Implement this.
-        System.out.println("End element:   " + elementName);
+        closeElement(elementName);
     }
 
-    /**
-    * Called whenever characters are found inside a tag. Note that the parser is not
-    * required to return all characters in the tag in a single chunk. Whitespace is
-    * also returned as characters.
-    * @param ch      buffer containint characters; do not modify this buffer
-    * @param start   location of 1st character in ch
-    * @param length  number of characters in ch
-    */
-    public void handleText(char ch[], int start, int length, int line, int col) {
-        // TODO: Implement this.
-        System.out.print("Characters:    \"");
 
-        for(int i = start; i < start + length; i++) {
-            // Instead of printing raw whitespace, we're escaping it
-            switch(ch[i]) {
-                case '\\':
-                    System.out.print("\\\\");
-                    break;
-                case '"':
-                    System.out.print("\\\"");
-                    break;
-                case '\n':
-                    System.out.print("\\n");;
-                case '\r':
-                    System.out.print("\\r");
-                    break;
-                case '\t':
-                    System.out.print("\\t");
-                    break;
-                default:
-                    System.out.print(ch[i]);
-                    break;
+    //called when parser closes tag on its own like an unclosed <p>
+    @Override
+    public void handleAutoCloseElement(String elementName, int line, int col) {
+        closeElement(elementName);
+    }
+
+    //called whenever chars are found inside a tag, parser may split text of a single tag into several chunks, so a word can be cut in half between two calls
+    @Override
+    public void handleText(char[] ch, int start, int length, int line, int col) {
+        if (skipDepth > 0) {
+            return;
+        }
+        for (int i = start; i < start + length; i++) {
+            processChar(ch[i]);
+        }
+    }
+
+    private void openElement(String name, Map<String, String> attributes) {
+        endText();
+        if (isSkipped(name)) {
+            skipDepth++;
+        }
+        findLink(name, attributes);
+    }
+
+    private void closeElement(String name) {
+        endText();
+        if (isSkipped(name) && skipDepth > 0) {
+            skipDepth--;
+        }
+    }
+
+    private static boolean isSkipped(String name) {
+        return name.equalsIgnoreCase("script") || name.equalsIgnoreCase("style");
+    }
+
+
+    //handles one char of page text, builds up words and skips html entities like &amp; and &nbsp; 
+    private void processChar(char c) {
+        if (inEntity) {
+            if (c == ';') {
+                inEntity = false;
+                entity.setLength(0);
+                return;
             }
+            if ((Character.isLetterOrDigit(c) || c == '#') && entity.length() < 10) {
+                entity.append(c);
+                return;
+            }
+            replayEntity();
         }
 
-        System.out.print("\"\n");
+        if (Character.isLetterOrDigit(c)) {
+            word.append(Character.toLowerCase(c));
+        } else {
+            endWord();
+            if (c == '&') {
+                inEntity = true;
+            }
+        }
+    }
+
+    private void replayEntity() {
+        inEntity = false;
+        String saved = entity.toString();
+        entity.setLength(0);
+        for (char c : saved.toCharArray()) {
+            processChar(c);
+        }
+    }
+
+
+    //finishes any word or entity in progress, for whenever text is interrupted by a tag
+    private void endText() {
+        if (inEntity) {
+            replayEntity();
+        }
+        endWord();
+    }
+
+    private void endWord() {
+        if (word.length() > 0) {
+            index.addWord(word.toString(), pageId, position);
+            position++;
+            word.setLength(0);
+        }
+    }
+
+    //if element is a link, euques its target to be crawled
+    private void findLink(String name, Map<String, String> attributes) {
+        if (!name.equalsIgnoreCase("a") || attributes == null) {
+            return;
+        }
+        String href = getAttribute(attributes, "href");
+        if (href != null) {
+            addLink(href.trim());
+        }
+    }
+
+    private static String getAttribute(Map<String, String> attributes, String key) {
+        for (Map.Entry<String, String> e : attributes.entrySet()) {
+            if (e.getKey().equalsIgnoreCase(key)) {
+                return e.getValue();
+            }
+        }
+        return null;
+    }
+
+
+    //resolves link against current page and queues it unless already seen or not something to crawl
+    //only follows links to html pages on the same site as page we are on
+    private void addLink(String href) {
+        URL url;
+        try {
+            url = normalize(new URL(currentURL, href));
+        } catch (MalformedURLException e) {
+            return; 
+        }
+
+        if (!url.getProtocol().equals(currentURL.getProtocol())
+                || !url.getHost().equals(currentURL.getHost())) {
+            return;
+        }
+        String path = url.getPath().toLowerCase();
+        if (!path.endsWith(".html") && !path.endsWith(".htm")) {
+            return;
+        }
+
+        if (seen.add(url.toString())) {
+            found.add(url);
+        }
+    }
+
+
+    //puts url into a standard form so same page always has same url, removes #section part and simplifies paths
+    //?query part is removed for local files since it is ignored when file is opened
+    private static URL normalize(URL url) {
+        try {
+            URI uri = url.toURI().normalize();
+            String query = uri.getScheme().equalsIgnoreCase("file") ? null : uri.getQuery();
+            return new URI(uri.getScheme(), uri.getAuthority(), uri.getPath(), query, null).toURL();
+        } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
+            return url;
+        }
     }
 }
