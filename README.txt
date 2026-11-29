@@ -1,4 +1,4 @@
-Ayan Bardizzy and Amaan Facial
+Ayan Bhardwaj and Amaan Faisal
 We provide some skeleton code to get you started.  It is incomplete and not of the highest quality.
 Your assignment submission, naturally, will be complete and of the highest quality.
 
