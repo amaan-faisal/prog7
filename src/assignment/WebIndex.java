@@ -41,6 +41,7 @@ public class WebIndex extends Index {
     }
 
 
+    //adds word's position on page, makes map and list if needed
     public void addWord(String word, int pageId, int position) {
         postings.computeIfAbsent(word, w -> new HashMap<>())
                 .computeIfAbsent(pageId, id -> new ArrayList<>())

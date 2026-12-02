@@ -30,6 +30,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
     private final StringBuilder entity = new StringBuilder();   
     private boolean inEntity;        
 
+    //starts handler w/ empty index and no urls seen yet
     public CrawlingMarkupHandler() {}
 
 
@@ -126,6 +127,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         }
     }
 
+    //finishes text before tag, tracks script/style and checks for links
     private void openElement(String name, Map<String, String> attributes) {
         endText();
         if (isSkipped(name)) {
@@ -134,6 +136,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         findLink(name, attributes);
     }
 
+    //finishes text and stops skipping when script/style closes
     private void closeElement(String name) {
         endText();
         if (isSkipped(name) && skipDepth > 0) {
@@ -141,6 +144,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         }
     }
 
+    //checks if tag has text we dont want in index
     private static boolean isSkipped(String name) {
         return name.equalsIgnoreCase("script") || name.equalsIgnoreCase("style");
     }
@@ -171,6 +175,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         }
     }
 
+    //puts unfinished entity back through as normal text
     private void replayEntity() {
         inEntity = false;
         String saved = entity.toString();
@@ -189,6 +194,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         endWord();
     }
 
+    //adds finished word to index and moves to next position
     private void endWord() {
         if (word.length() > 0) {
             index.addWord(word.toString(), pageId, position);
@@ -208,6 +214,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         }
     }
 
+    //gets attribute ignoring capitals, null if not there
     private static String getAttribute(Map<String, String> attributes, String key) {
         for (Map.Entry<String, String> e : attributes.entrySet()) {
             if (e.getKey().equalsIgnoreCase(key)) {
