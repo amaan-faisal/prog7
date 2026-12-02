@@ -76,6 +76,7 @@ public class WebCrawlerTest {
     }
 
 
+    //make sure we get all 4 pages without crawling any twice
     @Test
     public void testCrawlerFindsEveryReachablePageOnce() {
         Set<String> urls = new HashSet<>();
@@ -85,23 +86,27 @@ public class WebCrawlerTest {
         assertEquals(4, index.pageCount());
     }
 
+    //check that links into subfolders and back out still work
     @Test
     public void testCrawlerFollowsRelativeLinksInSubfolders() {
         assertEquals(pages("deep.html"), query("happiness"));
         assertEquals(pages("other.html"), query("cream"));
     }
 
+    //script and style stuff should stay out of the index
     @Test
     public void testScriptAndStyleAreNotIndexed() {
         assertTrue(query("secretscript").isEmpty());
         assertTrue(query("hiddenstyle").isEmpty());
     }
 
+    //words in the page title should be searchable too
     @Test
     public void testTitleIsIndexed() {
         assertEquals(pages("index.html"), query("zookeeper"));
     }
 
+    //skip html entities but keep the words around them
     @Test
     public void testEntitiesAreSeparatorsNotWords() {
         assertTrue(query("nbsp").isEmpty());
@@ -110,23 +115,27 @@ public class WebCrawlerTest {
     }
 
 
+    //mixing up capitals should give the same results
     @Test
     public void testSingleWordIsCaseInsensitive() {
         assertEquals(pages("animals.html", "other.html"), query("wealth"));
         assertEquals(pages("animals.html", "other.html"), query("WeAlTh"));
     }
 
+    //both words have to show up on the same page
     @Test
     public void testAnd() {
         assertEquals(pages("index.html", "animals.html"), query("(brown & fox)"));
         assertEquals(pages(), query("(happiness & cream)"));
     }
 
+    //either word is enough for a page to match
     @Test
     public void testOr() {
         assertEquals(pages("deep.html", "other.html"), query("(happiness | cream)"));
     }
 
+    //check that queries inside other queries work together
     @Test
     public void testNested() {
         assertEquals(pages("animals.html", "other.html", "deep.html"),
@@ -134,12 +143,14 @@ public class WebCrawlerTest {
         assertEquals(pages("animals.html"), query("((wealth & fame) & (bear | zoo))"));
     }
 
+    //a word that shows up nowhere should give nothing back
     @Test
     public void testUnknownWord() {
         assertTrue(query("hoojiedoober").isEmpty());
     }
 
 
+    //leave out pages with the word after the !
     @Test
     public void testNotWord() {
         assertEquals(pages("index.html", "deep.html"), query("!wealth"));
@@ -147,6 +158,7 @@ public class WebCrawlerTest {
         assertEquals(pages("other.html"), query("(!bear & wealth)"));
     }
 
+    //flip a whole query and check that doing it twice cancels out
     @Test
     public void testNotQuery() {
         assertEquals(pages("index.html", "deep.html"), query("!(wealth | cream)"));
@@ -154,18 +166,21 @@ public class WebCrawlerTest {
     }
 
 
+    //phrase words need to be right next to each other in the right order
     @Test
     public void testPhrase() {
         assertEquals(pages("index.html"), query("\"quick brown fox\""));
         assertTrue(query("\"brown quick\"").isEmpty());
     }
 
+    //tags between words shouldnt break a phrase match
     @Test
     public void testPhraseAcrossTags() {
         assertEquals(pages("deep.html"), query("\"about happiness fox\""));
     }
 
 
+    //terms next to each other should work like putting & between them
     @Test
     public void testImplicitAnd() {
         assertEquals(pages("index.html", "animals.html"), query("brown fox"));
@@ -175,6 +190,7 @@ public class WebCrawlerTest {
     }
 
 
+    //bad or empty queries should just give no results
     @Test
     public void testInvalidQueriesReturnNothing() {
         for (String q : new String[] {"", "   ", "(fox & brown", "fox)", "fox &", "(fox brown & )",
@@ -184,6 +200,7 @@ public class WebCrawlerTest {
         assertTrue(engine.query(null).isEmpty());
     }
 
+    //leaving out parentheses should still follow ! then & then |
     @Test
     public void testParenthesesAreOptional() {
         assertEquals(query("(brown & fox)"), query("brown & fox"));
@@ -192,6 +209,7 @@ public class WebCrawlerTest {
         assertEquals(pages("deep.html"), query("happiness | wealth & bear & !fame"));
     }
     
+    //operators should work with or without spaces around them
     @Test
     public void testOperatorsWithoutSpaces() {
         assertEquals(query("(brown & fox)"), query("(brown&fox)"));
@@ -199,27 +217,32 @@ public class WebCrawlerTest {
         assertEquals(query("!wealth"), query("! wealth"));
     }
 
+    //punctuation should split words just like spaces do
     @Test
     public void testPunctuationInQuerySplitsWords() {
         assertEquals(pages("deep.html"), query("fox-news"));
         assertEquals(query("\"fox news\""), query("\"fox, news\""));
     }
 
+    //quotes around one word shouldnt change the results
     @Test
     public void testOneWordPhraseMatchesWord() {
         assertEquals(query("fox"), query("\"fox\""));
     }
 
+    //leave out pages that have the whole phrase
     @Test
     public void testNegatedPhrase() {
         assertEquals(pages("animals.html", "deep.html", "other.html"), query("!\"quick brown fox\""));
     }
 
+    //the starting page should be first in the index
     @Test
     public void testCrawlStartsAtFirstURL() {
         assertTrue(index.getURL(0).getPath().endsWith("/index.html"));
     }
 
+    //giving the same starting url twice shouldnt crawl it twice
     @Test
     public void testSameStartURLTwiceIsCrawledOnce() throws IOException {
         URL start = site.resolve("other.html").toUri().toURL();
@@ -227,6 +250,7 @@ public class WebCrawlerTest {
         assertEquals(1, small.pageCount());
     }
 
+    //saving and loading the index should keep the results the same
     @Test
     public void testSavedIndexGivesSameResults() throws Exception {
         String file = site.resolve("test.db").toString();
