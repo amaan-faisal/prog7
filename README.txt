@@ -1,4 +1,11 @@
-Ayan Bhardwaj and Amaan Faisal
+Name: Ayan Bhardwaj and Amaan Faisal
+EID: ab88957 and 
+Email: ayan.bhardwaj@utexas.edu and amaanfaisal@utexas.edu
+Time: 
+Slip days: 0
+Collaborators:
+Comments:
+
 We provide some skeleton code to get you started.  It is incomplete and not of the highest quality.
 Your assignment submission, naturally, will be complete and of the highest quality.
 
