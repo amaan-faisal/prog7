@@ -36,6 +36,9 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
 
     //adds url to crawl that was given directly, returned by next call to newURLs()
     public void addStartURL(URL url) {
+        if (url == null) {
+            return;
+        }
         URL clean = normalize(url);
         if (seen.add(clean.toString())) {
             found.add(clean);
@@ -228,6 +231,9 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
     //resolves link against current page and queues it unless already seen or not something to crawl
     //only follows links to html pages on the same site as page we are on
     private void addLink(String href) {
+        if (currentURL == null) {
+            return;
+        }
         URL url;
         try {
             url = normalize(new URL(currentURL, href));

@@ -73,7 +73,7 @@ public class WebIndex extends Index {
     //return ids of every page on which given words appear consecutively
     public Set<Integer> pagesWithPhrase(List<String> words) {
         Set<Integer> result = new HashSet<>();
-        if (words.isEmpty()) {
+        if (words == null || words.isEmpty()) {
             return result;
         }
 

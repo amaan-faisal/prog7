@@ -32,7 +32,8 @@ public class WebQueryEngine {
      * @return A WebQueryEngine ready to be queried.
      */
     public static WebQueryEngine fromIndex(WebIndex index) {
-        return new WebQueryEngine(index);
+        //null index just acts like an empty one so query never crashes
+        return new WebQueryEngine(index == null ? new WebIndex() : index);
     }
 
     /**
@@ -48,14 +49,13 @@ public class WebQueryEngine {
             return results;
         }
 
-        Node tree;
+        List<Integer> ids;
         try {
-            tree = parse(query);
-        } catch (QueryException e) {
+            ids = new ArrayList<>(parse(query).evaluate(index));
+        } catch (QueryException | StackOverflowError e) {
+            //bad query, or one so long the tree is too deep to evaluate
             return results;
         }
-
-        List<Integer> ids = new ArrayList<>(tree.evaluate(index));
         Collections.sort(ids);
         for (int id : ids) {
             results.add(new Page(index.getURL(id)));
@@ -92,7 +92,7 @@ public class WebQueryEngine {
                 while (i < query.length() && Character.isLetterOrDigit(query.charAt(i))) {
                     i++;
                 }
-                tokens.add(new Token(TokenType.WORD, List.of(query.substring(start, i).toLowerCase())));
+                tokens.add(new Token(TokenType.WORD, List.of(lower(query.substring(start, i)))));
                 continue;
             }
 
@@ -136,9 +136,19 @@ public class WebQueryEngine {
             while (i < text.length() && Character.isLetterOrDigit(text.charAt(i))) {
                 i++;
             }
-            words.add(text.substring(start, i).toLowerCase());
+            words.add(lower(text.substring(start, i)));
         }
         return words;
+    }
+
+    //lower cases one char at a time like the crawler does, String.toLowerCase depends on the
+    //locale and can change the length of some unicode words so they wouldnt match the index
+    private static String lower(String s) {
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            sb.append(Character.toLowerCase(s.charAt(i)));
+        }
+        return sb.toString();
     }
 
     //PARSING
@@ -248,7 +258,9 @@ public class WebQueryEngine {
     //pops the operator's operands off the output stack and pushes the combined node back
     private static void apply(TokenType op, Deque<Node> output) {
         if (op == TokenType.NOT) {
-            output.push(new NotNode(output.pop()));
+            Node child = output.pop();
+            //!!x is just x, keeps long chains of ! from making a deep tree
+            output.push(child instanceof NotNode ? ((NotNode) child).child : new NotNode(child));
             return;
         }
         Node right = output.pop();
