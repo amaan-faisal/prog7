@@ -2,6 +2,11 @@ Name: Ayan Bhardwaj and Amaan Faisal
 EID: ab88957 and amf5765 
 Email: ayan.bhardwaj@utexas.edu and amaanfaisal@utexas.edu
 Time: 
+Monday 11/23: Amaan - 3 hours on crawler traversal and URL handling; Ayan - 3 hours on index design and position storage.
+Wednesday 11/25: Amaan - 3 hours on HTML callbacks and text handling; Ayan - 3 hours on tokenization and query parsing.
+Friday 11/27: Amaan - 2 hours on crawler and phrase tests; Ayan - 2 hours on Boolean evaluation and phrase searching.
+Monday 11/30: Amaan - 2 hours on integration and serialization checks; Ayan - 2 hours on invalid-query tests and parser extensions.
+Tuesday 12/01: Amaan - 2 hours on sample-site testing and the report; Ayan - 2 hours on performance analysis and the report.
 Slip days: 1
 Collaborators:
 Comments:
