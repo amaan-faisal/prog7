@@ -260,4 +260,62 @@ public class WebCrawlerTest {
             assertEquals(engine.query(q).size(), loaded.query(q).size(), "different results for: " + q);
         }
     }
+
+    //a bad query shouldnt mess up the next good one
+    @Test
+    public void testValidQueryWorksAfterInvalidOne() {
+        assertTrue(engine.query("(fox &").isEmpty());
+        assertTrue(engine.query(")))").isEmpty());
+        assertEquals(pages("deep.html", "other.html"), query("(happiness | cream)"));
+    }
+
+    //weird characters and huge queries should give results or nothing, never an exception
+    @Test
+    public void testStrangeQueriesDontThrow() {
+        StringBuilder nots = new StringBuilder();
+        StringBuilder words = new StringBuilder();
+        for (int i = 0; i < 100000; i++) {
+            nots.append('!');
+            words.append("fox ");
+        }
+        for (String q : new String[] {"\uFFFD", "\uD83D\uDE00", "%zz", "\u0000fox", "caf\u00e9", "\t\n",
+                "&&||!!", "\"fox", "fox\"", nots + "fox", words.toString()}) {
+            assertNotNull(assertDoesNotThrow(() -> engine.query(q)), "null result for: " + q);
+        }
+        assertEquals(query("fox"), query("\u0000fox"));
+        assertEquals(query("fox"), query("!!!!fox"));
+    }
+
+    //query should still be case insensitive for non english letters
+    @Test
+    public void testUnicodeCaseMatchesCrawler() throws IOException {
+        Path dir = site.resolve("unicode");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("u.html"), "<html><body>\u00c9COLE na\u00efve</body></html>");
+        WebQueryEngine e = WebQueryEngine.fromIndex(
+                (WebIndex) WebCrawler.crawl(List.of(dir.resolve("u.html").toUri().toURL())));
+        assertEquals(1, e.query("\u00e9cole").size());
+        assertEquals(1, e.query("\"\u00c9cole NA\u00cfVE\"").size());
+    }
+
+    //an engine with no index should just find nothing
+    @Test
+    public void testNullIndex() {
+        WebQueryEngine empty = WebQueryEngine.fromIndex(null);
+        assertTrue(empty.query("fox").isEmpty());
+        assertTrue(empty.query("!fox").isEmpty());
+    }
+
+    //missing or null start urls get skipped and the rest still get crawled
+    @Test
+    public void testBadStartURLsAreSkipped() throws IOException {
+        assertEquals(0, ((WebIndex) WebCrawler.crawl(null)).pageCount());
+        List<URL> starts = new ArrayList<>();
+        starts.add(null);
+        starts.add(site.resolve("nope.html").toUri().toURL());
+        starts.add(site.resolve("other.html").toUri().toURL());
+        WebIndex small = (WebIndex) WebCrawler.crawl(starts);
+        assertEquals(1, small.pageCount());
+        assertTrue(small.getURL(0).getPath().endsWith("/other.html"));
+    }
 }

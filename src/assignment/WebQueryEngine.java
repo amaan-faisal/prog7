@@ -20,6 +20,7 @@ public class WebQueryEngine {
 
     private final WebIndex index;
 
+    //keeps index to use for searches
     private WebQueryEngine(WebIndex index) {
         this.index = index;
     }
@@ -31,7 +32,8 @@ public class WebQueryEngine {
      * @return A WebQueryEngine ready to be queried.
      */
     public static WebQueryEngine fromIndex(WebIndex index) {
-        return new WebQueryEngine(index);
+        //null index just acts like an empty one so query never crashes
+        return new WebQueryEngine(index == null ? new WebIndex() : index);
     }
 
     /**
@@ -47,14 +49,13 @@ public class WebQueryEngine {
             return results;
         }
 
-        Node tree;
+        List<Integer> ids;
         try {
-            tree = parse(query);
-        } catch (QueryException e) {
+            ids = new ArrayList<>(parse(query).evaluate(index));
+        } catch (QueryException | StackOverflowError e) {
+            //bad query, or one so long the tree is too deep to evaluate
             return results;
         }
-
-        List<Integer> ids = new ArrayList<>(tree.evaluate(index));
         Collections.sort(ids);
         for (int id : ids) {
             results.add(new Page(index.getURL(id)));
@@ -70,6 +71,7 @@ public class WebQueryEngine {
         final TokenType type;
         final List<String> words;     // one word for WORD, all the words for PHRASE, null otherwise
 
+        //stores token type and any words that go with it
         Token(TokenType type, List<String> words) {
             this.type = type;
             this.words = words;
@@ -90,7 +92,7 @@ public class WebQueryEngine {
                 while (i < query.length() && Character.isLetterOrDigit(query.charAt(i))) {
                     i++;
                 }
-                tokens.add(new Token(TokenType.WORD, List.of(query.substring(start, i).toLowerCase())));
+                tokens.add(new Token(TokenType.WORD, List.of(lower(query.substring(start, i)))));
                 continue;
             }
 
@@ -134,14 +136,25 @@ public class WebQueryEngine {
             while (i < text.length() && Character.isLetterOrDigit(text.charAt(i))) {
                 i++;
             }
-            words.add(text.substring(start, i).toLowerCase());
+            words.add(lower(text.substring(start, i)));
         }
         return words;
+    }
+
+    //lower cases one char at a time like the crawler does, String.toLowerCase depends on the
+    //locale and can change the length of some unicode words so they wouldnt match the index
+    private static String lower(String s) {
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            sb.append(Character.toLowerCase(s.charAt(i)));
+        }
+        return sb.toString();
     }
 
     //PARSING
     //if query doesn't follow grammar
     static class QueryException extends Exception {
+        //keeps message saying what went wrong w/ query
         QueryException(String message) {
             super(message);
         }
@@ -218,6 +231,7 @@ public class WebQueryEngine {
         return output.pop();
     }
 
+    //checks if token can start a term, used to spot implicit AND
     private static boolean startsTerm(TokenType type) {
         return type == TokenType.WORD || type == TokenType.PHRASE
                 || type == TokenType.NOT || type == TokenType.LEFT_PAREN;
@@ -244,7 +258,9 @@ public class WebQueryEngine {
     //pops the operator's operands off the output stack and pushes the combined node back
     private static void apply(TokenType op, Deque<Node> output) {
         if (op == TokenType.NOT) {
-            output.push(new NotNode(output.pop()));
+            Node child = output.pop();
+            //!!x is just x, keeps long chains of ! from making a deep tree
+            output.push(child instanceof NotNode ? ((NotNode) child).child : new NotNode(child));
             return;
         }
         Node right = output.pop();
@@ -257,16 +273,19 @@ public class WebQueryEngine {
     //node of the parse tree, evaluate() returns ids of all matching pages
     //callers may modify returned set, every node returns fresh set
     interface Node {
+        //returns new set of page ids matching this part of query
         Set<Integer> evaluate(WebIndex index);
     }
 
     static class WordNode implements Node {
         final String word;
 
+        //keeps word to look up
         WordNode(String word) {
             this.word = word;
         }
 
+        //copies ids of pages containing word so index stays unchanged
         public Set<Integer> evaluate(WebIndex index) {
             return new HashSet<>(index.pagesWith(word));
         }
@@ -275,10 +294,12 @@ public class WebQueryEngine {
     static class PhraseNode implements Node {
         final List<String> words;
 
+        //keeps phrase words in order
         PhraseNode(List<String> words) {
             this.words = words;
         }
 
+        //gets pages where phrase words appear next to each other
         public Set<Integer> evaluate(WebIndex index) {
             // a one word phrase is just a word, and doesn't need the position check
             if (words.size() == 1) {
@@ -291,10 +312,12 @@ public class WebQueryEngine {
     static class NotNode implements Node {
         final Node child;
 
+        //keeps part of query to negate
         NotNode(Node child) {
             this.child = child;
         }
 
+        //returns all pages that dont match child
         public Set<Integer> evaluate(WebIndex index) {
             Set<Integer> excluded = child.evaluate(index);
             Set<Integer> result = new HashSet<>();
@@ -310,11 +333,13 @@ public class WebQueryEngine {
     static class AndNode implements Node {
         final Node left, right;
 
+        //keeps both sides of AND
         AndNode(Node left, Node right) {
             this.left = left;
             this.right = right;
         }
 
+        //keeps pages matching both sides, uses subtraction if one side is negated
         public Set<Integer> evaluate(WebIndex index) {
             if (right instanceof NotNode && !(left instanceof NotNode)) {
                 return difference(left, ((NotNode) right).child, index);
@@ -337,6 +362,7 @@ public class WebQueryEngine {
             return b;
         }
 
+        //takes out unwanted pages without building full NOT result
         private static Set<Integer> difference(Node keep, Node remove, WebIndex index) {
             Set<Integer> result = keep.evaluate(index);
             if (!result.isEmpty()) {
@@ -349,11 +375,13 @@ public class WebQueryEngine {
     static class OrNode implements Node {
         final Node left, right;
 
+        //keeps both sides of OR
         OrNode(Node left, Node right) {
             this.left = left;
             this.right = right;
         }
 
+        //combines pages matching either side, set keeps duplicates out
         public Set<Integer> evaluate(WebIndex index) {
             Set<Integer> a = left.evaluate(index);
             Set<Integer> b = right.evaluate(index);

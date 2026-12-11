@@ -41,6 +41,7 @@ public class WebIndex extends Index {
     }
 
 
+    //adds word's position on page, makes map and list if needed
     public void addWord(String word, int pageId, int position) {
         postings.computeIfAbsent(word, w -> new HashMap<>())
                 .computeIfAbsent(pageId, id -> new ArrayList<>())
@@ -72,7 +73,7 @@ public class WebIndex extends Index {
     //return ids of every page on which given words appear consecutively
     public Set<Integer> pagesWithPhrase(List<String> words) {
         Set<Integer> result = new HashSet<>();
-        if (words.isEmpty()) {
+        if (words == null || words.isEmpty()) {
             return result;
         }
 
