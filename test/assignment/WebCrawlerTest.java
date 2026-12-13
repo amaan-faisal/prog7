@@ -318,4 +318,21 @@ public class WebCrawlerTest {
         assertEquals(1, small.pageCount());
         assertTrue(small.getURL(0).getPath().endsWith("/other.html"));
     }
+
+    //formatting tags like <a> and <b> dont split a word, tags that make whitespace like <p> and <br> do
+    @Test
+    public void testFormattingTagsDontSplitWords() throws IOException {
+        Path dir = site.resolve("splice");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("s.html"), "<html><body><p>butter<a></a>fly<p>"
+                + "pea<b>nut</b> <a>sun<p></p>set</a> cup<br>cake</body></html>");
+        WebQueryEngine e = WebQueryEngine.fromIndex(
+                (WebIndex) WebCrawler.crawl(List.of(dir.resolve("s.html").toUri().toURL())));
+        assertEquals(1, e.query("butterfly").size());
+        assertEquals(1, e.query("peanut").size());
+        assertTrue(e.query("butter").isEmpty());
+        assertEquals(1, e.query("\"sun set\"").size());
+        assertTrue(e.query("sunset").isEmpty());
+        assertEquals(1, e.query("\"cup cake\"").size());
+    }
 }

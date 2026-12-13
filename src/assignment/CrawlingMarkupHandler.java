@@ -94,7 +94,9 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
     @Override
     public void handleStandaloneElement(String elementName, Map<String, String> attributes,
                                         boolean minimized, int line, int col) {
-        endText();
+        if (!isInline(elementName)) {
+            endText();
+        }
         findLink(elementName, attributes);
     }
 
@@ -132,7 +134,9 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
 
     //finishes text before tag, tracks script/style and checks for links
     private void openElement(String name, Map<String, String> attributes) {
-        endText();
+        if (!isInline(name)) {
+            endText();
+        }
         if (isSkipped(name)) {
             skipDepth++;
         }
@@ -141,7 +145,9 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
 
     //finishes text and stops skipping when script/style closes
     private void closeElement(String name) {
-        endText();
+        if (!isInline(name)) {
+            endText();
+        }
         if (isSkipped(name) && skipDepth > 0) {
             skipDepth--;
         }
@@ -150,6 +156,18 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
     //checks if tag has text we dont want in index
     private static boolean isSkipped(String name) {
         return name.equalsIgnoreCase("script") || name.equalsIgnoreCase("style");
+    }
+
+    //formatting tags that dont split a word, butter<b>fly</b> is one word. every other tag (p, br,
+    //div, li...) makes whitespace on the page so it ends the word, butter<p>fly is two words
+    private static final Set<String> INLINE = new HashSet<>(Arrays.asList(
+            "a", "abbr", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn", "em", "font",
+            "i", "ins", "kbd", "mark", "q", "s", "samp", "small", "span", "strike", "strong", "sub",
+            "sup", "time", "tt", "u", "var", "blink", "nobr"));
+
+    //checks if tag is a formatting tag that keeps the word going
+    private static boolean isInline(String name) {
+        return INLINE.contains(name.toLowerCase());
     }
 
 
